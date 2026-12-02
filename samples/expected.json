@@ -1,0 +1,20 @@
+[
+  {"step":"open","path":["batch"],"value":"supply-morning"},
+  {"step":"thin","path":["qualification","reason"],"value":"too_thin"},
+  {"step":"lower","path":["qualification","qualified"],"value":true},
+  {"step":"upper","path":["qualification","qualified"],"value":true},
+  {"step":"qualification","path":["sheets",0,"qualified"],"value":false},
+  {"step":"qualification","path":["sheets",1,"qualified"],"value":true},
+  {"step":"qualification","path":["sheets",2,"qualified"],"value":true},
+  {"step":"dispatch","path":["status"],"value":"accepted"},
+  {"step":"dispatch","path":["receipt"],"value":{"receipt_id":"dispatch/Morning-dispatch","request":"Morning-dispatch","shift":"morning","booklet":"field-guide","candidates":["B","C"]}},
+  {"step":"press","path":["take"],"value":{"sequence":1,"operation":"Morning-print","batch":"supply-morning","booklet":"field-guide","sheet":"B"}},
+  {"step":"machine","path":["impression"],"value":{"operation":"Morning-print","imprint_id":"imprint/1","sequence":1,"quality":"pass"}},
+  {"step":"ready","path":["entries",0,"reason"],"value":"ready_to_scan"},
+  {"step":"wrong-scan","path":["status"],"value":"refused"},
+  {"step":"waiting","path":["entries",0,"reason"],"value":"wrong_sheet"},
+  {"step":"accepted","path":["acceptance_id"],"value":"acceptance/field-guide"},
+  {"step":"seal","path":["booklets",0,"origin","sheet"],"value":"B"},
+  {"step":"new-shift","path":["batch"],"value":"supply-evening"},
+  {"step":"archive","path":[],"value":{"booklet":"field-guide","seal":"morning-close","origin":{"booklet":"field-guide","shift":"morning","request":"Morning-dispatch","batch":"supply-morning","sheet":"B","operation":"Morning-print","sequence":1,"imprint_id":"imprint/1","acceptance_id":"acceptance/field-guide","status":"accepted"}}}
+]

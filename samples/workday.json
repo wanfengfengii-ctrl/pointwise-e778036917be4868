@@ -1,0 +1,19 @@
+[
+  {"id":"intake","path":"/inputs","body":{"batch":"supply-morning","specifications":[{"booklet_type":"tactile","min_um":150,"max_um":180}],"sheets":[{"sheet":"A","position":0,"imprint_ok":true},{"sheet":"B","position":1,"imprint_ok":true},{"sheet":"C","position":2,"imprint_ok":true}],"booklets":[{"booklet":"field-guide","booklet_type":"tactile"}]}},
+  {"id":"open","path":"/shifts","body":{"shift":"morning","batch":"supply-morning"}},
+  {"id":"thin","path":"/samples","body":{"batch":"supply-morning","sheet":"A","booklet_type":"tactile","thickness_um":149,"mark_ok":true}},
+  {"id":"lower","path":"/samples","body":{"batch":"supply-morning","sheet":"B","booklet_type":"tactile","thickness_um":150,"mark_ok":true}},
+  {"id":"upper","path":"/samples","body":{"batch":"supply-morning","sheet":"C","booklet_type":"tactile","thickness_um":180,"mark_ok":true}},
+  {"id":"qualification","path":"/shifts/morning/queues/dispatch?booklet_type=tactile"},
+  {"id":"dispatch","path":"/dispatch","body":{"shift":"morning","booklet":"field-guide","request":"Morning-dispatch","candidates":["C","B"]}},
+  {"id":"press","path":"/press","body":{"shift":"morning","request":"Morning-dispatch","operation":"Morning-print"}},
+  {"id":"machine","path":"/press/Morning-print"},
+  {"id":"ready","path":"/shifts/morning/queues/handover"},
+  {"id":"wrong-scan","path":"/deliveries","body":{"booklet":"field-guide","sheet":"C","operation":"Morning-print","imprint_id":"imprint/1"}},
+  {"id":"waiting","path":"/shifts/morning/queues/handover"},
+  {"id":"accepted","path":"/deliveries","body":{"booklet":"field-guide","sheet":"B","operation":"Morning-print","imprint_id":"imprint/1"}},
+  {"id":"seal","path":"/seals","body":{"shift":"morning","seal":"morning-close"}},
+  {"id":"new-input","path":"/inputs","body":{"batch":"supply-evening","specifications":[],"sheets":[{"sheet":"B","position":0,"imprint_ok":true}],"booklets":[]}},
+  {"id":"new-shift","path":"/shifts","body":{"shift":"evening","batch":"supply-evening"}},
+  {"id":"archive","path":"/archive/field-guide"}
+]
