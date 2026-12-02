@@ -4,6 +4,7 @@ from dispatch.requests import register_booklet
 from press.feed import feed_and_imprint
 from press.positions import load_position
 from press.recovery import lookup_operation
+from protected import service as protected_service
 from stock.batches import register_batch
 from stock.sampling import record_sample
 from stock.sheets import register_sheet
@@ -47,8 +48,8 @@ def submit_shift_sample(desk, batch, sheet, booklet_type, thickness_um, mark_ok)
     return {'sample': original, 'qualification': qualification}
 
 
-def submit_shift_request(desk, shift, booklet, request, candidates):
-    return submit_request(desk, shift, booklet, request, candidates)
+def submit_shift_request(desk, machine, shift, booklet, request, candidates):
+    return submit_request(desk, shift, booklet, request, candidates, machine=machine)
 
 
 def _register_outcome(desk, outcome):
@@ -59,6 +60,13 @@ def _register_outcome(desk, outcome):
 
 
 def run_press_operation(desk, machine, shift, request, operation, *, checkpoint=None):
+    gate = protected_service.ordinary_press_gate(desk, shift, request)
+    if gate == 'group':
+        raise DomainError(
+            'protected_group_request',
+            'This original order belongs to a protected run; use /protected-runs/{run}/step', 409)
+    if gate == 'defer':
+        return {'status': 'pending', 'reason': 'waiting_for_protected_reconciliation', 'operation': operation}
     authorization = authorize_feed(desk, shift, request, operation)
     if authorization is None:
         return {'status': 'pending', 'reason': 'waiting_for_reconciliation', 'operation': operation}

@@ -9,6 +9,7 @@ from dispatch.receipts import (
 from dispatch.requests import (
     DispatchRequest, find_request, normalize_candidates, read_booklet, read_request, record_request,
 )
+from protected.window import protected_dispatch_outcomes
 from workbench.session import read_shift
 from workbench.storage import DomainError, identifier, transaction
 
@@ -83,6 +84,7 @@ def _active_authorization(db, batch):
         JOIN dispatch_requests r USING (request) JOIN shifts s USING (shift)
         LEFT JOIN press_facts f ON f.operation = i.operation
         WHERE s.batch = ? AND i.candidates IS NOT NULL AND f.operation IS NULL
+          AND i.operation NOT IN (SELECT operation FROM protected_receipts)
     ''', (batch,)).fetchone()
 
 
@@ -98,7 +100,7 @@ def _outcomes(requirements, unavailable, active):
         yield others, unavailable | {sheet}
 
 
-def submit_request(db, shift, booklet, request, candidates):
+def submit_request(db, shift, booklet, request, candidates, machine=None):
     identifier(shift, 'shift')
     identifier(booklet, 'booklet')
     identifier(request, 'request')
@@ -119,10 +121,18 @@ def submit_request(db, shift, booklet, request, candidates):
 
         unavailable = {take['sheet'] for take in list_confirmed_takes(db, session.batch)}
         requirements = _requirements(db, session.batch)
-        active = _active_authorization(db, session.batch)
+        protected_outcomes = None
+        if machine is not None:
+            protected_outcomes = protected_dispatch_outcomes(
+                db, machine, session.batch, requirements, unavailable)
+        if protected_outcomes is not None:
+            outcomes = protected_outcomes
+        else:
+            active = _active_authorization(db, session.batch)
+            outcomes = _outcomes(requirements, unavailable, active)
         feasible = [
             find_covering_assignment({**remaining, request: proposed.candidates}, blocked) is not None
-            for remaining, blocked in _outcomes(requirements, unavailable, active)
+            for remaining, blocked in outcomes
         ]
         if all(feasible):
             status, reason = 'accepted', 'coverable'

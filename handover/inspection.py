@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from dispatch.receipts import read_press_fact
 from dispatch.requests import read_booklet, request_for_booklet
 from press.recovery import lookup_operation
+from protected.service import inspect_protected_delivery
 from workbench.storage import DomainError
 
 
@@ -18,6 +19,11 @@ def inspect_delivery(desk, machine, booklet, sheet, operation, imprint_id):
     request = request_for_booklet(desk, booklet)
     if request is None:
         return InspectionDecision(False, 'no_dispatch_request')
+    protected_decision = inspect_protected_delivery(
+        desk, machine, booklet, sheet, operation, imprint_id)
+    if protected_decision is not None:
+        return InspectionDecision(
+            protected_decision.passed, protected_decision.reason, protected_decision.origin)
     fact = read_press_fact(desk, request.request)
     if fact is None:
         return InspectionDecision(False, 'take_unverified')

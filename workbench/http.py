@@ -12,6 +12,8 @@ from dispatch import promises, receipts, requests
 from handover import acceptance, archive
 from handover.shift import seal_shift
 from press import impressions, operations, positions
+from press.flow_sequence import SCHEMA as FLOW_SEQUENCE_SCHEMA
+from protected import service as protected_service
 from stock import batches, sampling, sheets, specifications
 from workbench import intake, lookup, queues, session
 from workbench.storage import DomainError, initialize_database, open_database
@@ -20,9 +22,12 @@ from workbench.storage import DomainError, initialize_database, open_database
 DESK_SCHEMAS = (
     batches.SCHEMA, sheets.SCHEMA, specifications.SCHEMA, sampling.SCHEMA,
     session.SCHEMA, requests.SCHEMA, promises.SCHEMA, receipts.SCHEMA,
-    acceptance.SCHEMA, archive.SCHEMA,
+    acceptance.SCHEMA, archive.SCHEMA, protected_service.DESK_SCHEMA,
 )
-MACHINE_SCHEMAS = (positions.SCHEMA, operations.SCHEMA, impressions.SCHEMA)
+MACHINE_SCHEMAS = (
+    positions.SCHEMA, operations.SCHEMA, impressions.SCHEMA,
+    FLOW_SEQUENCE_SCHEMA, protected_service.MACHINE_SCHEMA,
+)
 
 
 def _encode_instance(value):
@@ -76,7 +81,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             ('inputs',): partial(intake.load_shift_inputs, desk, machine),
             ('shifts',): partial(session.open_shift, desk),
             ('samples',): partial(intake.submit_shift_sample, desk),
-            ('dispatch',): partial(intake.submit_shift_request, desk),
+            ('dispatch',): partial(intake.submit_shift_request, desk, machine),
             ('press',): lambda shift, request, operation: intake.run_press_operation(
                 desk, machine, shift, request, operation, checkpoint=self.server.checkpoint,
             ),
@@ -110,21 +115,68 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         raise DomainError('unknown_route', 'Unknown workbench route', 404)
 
     def _handle(self, post):
+        status = 200
         try:
             parsed = urlsplit(self.path)
             path = tuple(unquote(segment) for segment in parsed.path.split('/')[1:])
             query = parse_qs(parsed.query, keep_blank_values=True)
-            with closing(open_database(self.server.desk_path)) as desk, closing(open_database(self.server.machine_path)) as machine:
-                if post:
-                    if query:
-                        raise DomainError('invalid_input', 'POST takes parameters in its JSON body')
-                    result = self._post(desk, machine, path)
-                else:
-                    result = self._get(desk, machine, path, query)
+            if path and path[0] == 'protected-runs':
+                status, result = self._route_protected(post, path)
+            else:
+                with closing(open_database(self.server.desk_path)) as desk, closing(open_database(self.server.machine_path)) as machine:
+                    if post:
+                        if query:
+                            raise DomainError('invalid_input', 'POST takes parameters in its JSON body')
+                        result = self._post(desk, machine, path)
+                    else:
+                        result = self._get(desk, machine, path, query)
         except DomainError as error:
             self._send(error.status, {'error': error.code, 'message': str(error)})
+        except Exception as error:  # keep loopback clients on a JSON error instead of a dropped socket
+            import traceback
+            traceback.print_exc()
+            self._send(500, {'error': 'internal_error', 'message': str(error)})
         else:
-            self._send(200, result)
+            self._send(status, result)
+
+    def _route_protected(self, post, path):
+        """Route /protected-runs/* with per-route database lifecycles.
+
+        The machine query and step routes open only the machine database, so
+        they keep working while the duty desk database is unavailable.
+        """
+        if len(path) == 1:
+            if not post:
+                raise DomainError('unknown_route', 'Unknown protected-runs route', 404)
+            body = self._read_body()
+            with closing(open_database(self.server.desk_path)) as desk, \
+                    closing(open_database(self.server.machine_path)) as machine:
+                return 200, protected_service.open_run(desk, machine, body)
+
+        if len(path) == 2:
+            run = path[1]
+            if post:
+                raise DomainError('unknown_route', 'Unknown protected-runs route', 404)
+            with closing(open_database(self.server.desk_path)) as desk:
+                return 200, protected_service.desk_run_view(desk, run)
+
+        if len(path) == 3:
+            run, sub = path[1], path[2]
+            if sub == 'press' and not post:
+                with closing(open_database(self.server.machine_path)) as machine:
+                    return 200, protected_service.press_run_view(machine, run)
+            if sub == 'step' and post:
+                body = self._read_body()
+                with closing(open_database(self.server.machine_path)) as machine:
+                    return 200, protected_service.post_step(machine, run, body)
+            if sub == 'reconcile' and post:
+                body = self._read_body()
+                with closing(open_database(self.server.desk_path)) as desk, \
+                        closing(open_database(self.server.machine_path)) as machine:
+                    return protected_service.reconcile_run(desk, machine, run, body)
+            raise DomainError('unknown_route', 'Unknown protected-runs route', 404)
+
+        raise DomainError('unknown_route', 'Unknown protected-runs route', 404)
 
     def do_POST(self):
         self._handle(post=True)

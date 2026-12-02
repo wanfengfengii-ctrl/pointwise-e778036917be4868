@@ -1,6 +1,7 @@
 import json
 from dataclasses import dataclass
 
+from press.flow_sequence import allocate_sequence
 from workbench.storage import DomainError, identifier
 
 
@@ -91,9 +92,11 @@ def read_take(db, operation):
 def record_take(db, operation, position):
     if position.batch != operation.batch or position.sheet not in operation.candidates:
         raise DomainError('unauthorized_sheet', 'The take must use an authorized sheet', 409)
+    sequence = allocate_sequence(db)
     inserted = db.execute('''
-        INSERT INTO machine_takes (operation, batch, booklet, sheet, imprint_ok) VALUES (?, ?, ?, ?, ?)
-    ''', (operation.operation, operation.batch, operation.booklet, position.sheet, position.imprint_ok))
+        INSERT INTO machine_takes (sequence, operation, batch, booklet, sheet, imprint_ok)
+        VALUES (?, ?, ?, ?, ?, ?)
+    ''', (sequence, operation.operation, operation.batch, operation.booklet, position.sheet, position.imprint_ok))
     return TakeRecord(inserted.lastrowid, operation.operation, operation.batch, operation.booklet, position.sheet)
 
 
@@ -103,4 +106,14 @@ def list_takes(db, batch):
         SELECT sequence, operation, batch, booklet, sheet FROM machine_takes
         WHERE batch = ? ORDER BY sequence
     ''', (batch,))
-    return [TakeRecord(**dict(row)) for row in rows]
+    takes = [TakeRecord(**dict(row)) for row in rows]
+    try:
+        protected_rows = db.execute('''
+            SELECT sequence, operation, batch, booklet, sheet FROM protected_steps
+            WHERE batch = ? ORDER BY sequence
+        ''', (batch,))
+    except Exception:
+        protected_rows = []
+    takes.extend(TakeRecord(**dict(row)) for row in protected_rows)
+    takes.sort(key=lambda take: take.sequence)
+    return takes

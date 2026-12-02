@@ -6,6 +6,7 @@ from dispatch.requests import list_shift_requests, unrequested_booklets
 from handover.acceptance import AcceptanceRecord, read_delivery_status
 from handover.archive import find_snapshot_for_shift, read_shift_snapshot
 from press.recovery import lookup_operation
+from protected.service import find_run_for_request, qualified_step_for_booklet
 from stock.sampling import list_qualified_sheets, sampled_sheet_ids
 from stock.sheets import list_sheets
 from workbench.session import read_shift
@@ -31,7 +32,24 @@ def _sheet_entries(db, batch, booklet_type):
             for result in list_qualified_sheets(db, batch, booklet_type)]
 
 
+def _protected_stage(desk, machine, promise, *, handover):
+    run = find_run_for_request(desk, promise.request)
+    if run is None:
+        return None
+    if run['status'] != 'reconciled':
+        return 'pending', 'protected_unverified'
+    qualified = qualified_step_for_booklet(desk, machine, promise.booklet)
+    if handover:
+        return ('actionable', 'ready_to_scan') if qualified is not None else ('pending', 'failed_impression')
+    if qualified is not None:
+        return 'done', qualified['quality']
+    return 'pending', 'failed_impression'
+
+
 def _press_stage(desk, machine, promise):
+    protected = _protected_stage(desk, machine, promise, handover=False)
+    if protected is not None:
+        return protected
     if promise.take is not None:
         result = lookup_operation(machine, promise.take['operation'])
         if result.impression is None:
@@ -49,6 +67,9 @@ def _handover_stage(desk, machine, promise):
         return 'done', 'accepted'
     if delivery['status'] == 'refused':
         return 'pending', delivery['reason']
+    protected = _protected_stage(desk, machine, promise, handover=True)
+    if protected is not None:
+        return protected
     if promise.take is None:
         return 'pending', 'take_unverified'
     impression = lookup_operation(machine, promise.take['operation']).impression
